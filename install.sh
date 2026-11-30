@@ -136,8 +136,9 @@ if fetch "https://codeload.github.com/$SLUG/tar.gz/$REVISION" "$TMP/repo.tar.gz"
   fi
 fi
 if [ -z "$FETCHED" ]; then
-  info "tarball route failed, grabbing the single file instead"
-  fetch "https://raw.githubusercontent.com/$SLUG/$REVISION/goblin.py" "$TMP/goblin.py"
+  info "tarball route failed, trying the file on its own"
+  fetch "https://raw.githubusercontent.com/$SLUG/$REVISION/goblin.py" "$TMP/goblin.py" \
+    || die "could not download $SLUG at \"$REVISION\" (wrong ref, or no network)"
   FETCHED="$TMP/goblin.py"
 fi
 info "$(wc -l <"$FETCHED" | tr -d ' ') lines from $SLUG"
