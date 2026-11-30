@@ -1,5 +1,6 @@
 """Tests for cluttergoblin. Run: python3 -m unittest discover -s cluttergoblin -v"""
 
+import os
 import sys
 import tempfile
 import unittest
@@ -139,6 +140,91 @@ class Apply(TmpDir):
 
     def test_missing_folder_exits_2(self):
         self.assertEqual(goblin.main([str(self.root / "nope")]), 2)
+
+
+class Undo(TmpDir):
+    """Moving files is a promise you can take back, so test the taking back."""
+
+    def setUp(self):
+        super().setUp()
+        self._state = tempfile.TemporaryDirectory()
+        self._old_state_home = os.environ.get("XDG_STATE_HOME")
+        os.environ["XDG_STATE_HOME"] = self._state.name
+
+    def tearDown(self):
+        if self._old_state_home is None:
+            os.environ.pop("XDG_STATE_HOME", None)
+        else:
+            os.environ["XDG_STATE_HOME"] = self._old_state_home
+        self._state.cleanup()
+        super().tearDown()
+
+    def apply_and_undo(self, *undo_args):
+        goblin.main([str(self.root), "--apply"])
+        return goblin.main([str(self.root), "--undo", *undo_args])
+
+    def test_apply_writes_a_journal_outside_the_folder(self):
+        self.touch("a.png")
+        goblin.main([str(self.root), "--apply"])
+        journal = goblin.journal_path(self.root)
+        self.assertTrue(journal.exists())
+        self.assertFalse(any(p.name.startswith("cluttergoblin") for p in self.root.iterdir()))
+
+    def test_dry_run_writes_no_journal(self):
+        self.touch("a.png")
+        goblin.main([str(self.root)])
+        self.assertFalse(goblin.journal_path(self.root).exists())
+
+    def test_undo_puts_the_files_back(self):
+        self.touch("a.png", "data")
+        self.assertEqual(self.apply_and_undo(), 0)
+        self.assertEqual((self.root / "a.png").read_text(), "data")
+        self.assertFalse((self.root / "images" / "a.png").exists())
+
+    def test_undo_removes_the_folders_it_invented(self):
+        self.touch("a.png")
+        self.apply_and_undo()
+        self.assertFalse((self.root / "images").exists())
+
+    def test_undo_keeps_a_folder_that_is_not_empty(self):
+        self.touch("a.png")
+        goblin.main([str(self.root), "--apply"])
+        (self.root / "images" / "later.png").write_text("mine")
+        goblin.main([str(self.root), "--undo"])
+        self.assertTrue((self.root / "images" / "later.png").exists())
+        self.assertTrue((self.root / "a.png").exists())
+
+    def test_undo_never_overwrites_a_name_taken_back(self):
+        self.touch("a.png", "original")
+        goblin.main([str(self.root), "--apply"])
+        (self.root / "a.png").write_text("newer")
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
+        self.assertEqual((self.root / "a.png").read_text(), "newer")
+        self.assertEqual((self.root / "a (2).png").read_text(), "original")
+
+    def test_undo_leaves_alone_a_file_that_wandered_off(self):
+        self.touch("a.png")
+        goblin.main([str(self.root), "--apply"])
+        (self.root / "images" / "a.png").unlink()
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
+        self.assertFalse((self.root / "a.png").exists())
+
+    def test_undo_without_a_journal_says_so(self):
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 2)
+
+    def test_apply_and_undo_together_is_refused(self):
+        with self.assertRaises(SystemExit) as caught:
+            goblin.main([str(self.root), "--apply", "--undo"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_journal_flag_points_somewhere_else(self):
+        self.touch("a.png")
+        goblin.main([str(self.root), "--apply"])
+        moved = goblin.journal_path(self.root)
+        custom = Path(self._state.name) / "custom.json"
+        moved.replace(custom)
+        self.assertEqual(goblin.main([str(self.root), "--undo", "--journal", str(custom)]), 0)
+        self.assertTrue((self.root / "a.png").exists())
 
 
 class Rules(TmpDir):

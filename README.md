@@ -40,6 +40,22 @@ IMG_0032.HEIC  ->  images/IMG_0032.HEIC
 invoice.pdf    ->  documents/invoice.pdf
 ```
 
+## Undo
+
+`--apply` writes one small journal outside the folder it sorted (in
+`~/.local/state/cluttergoblin/`, or `$XDG_STATE_HOME` if you set one), and
+`--undo` reads it and puts every file back:
+
+```sh
+cluttergoblin ~/Downloads --undo
+```
+
+It restores the names, removes only the empty folders it invented, and never
+overwrites: if you made a new `a.png` while the old one was filed away, the old
+one comes back as `a (2).png`. If a file has wandered off since, it says so and
+leaves the hole alone. Only the **last** apply of a folder is undoable, on
+purpose; point it elsewhere with `--journal path/to/journal.json`.
+
 ## Rules
 
 Without a rules file everything is sorted by extension into `images`, `documents`,
@@ -61,6 +77,7 @@ documents = [".pdf", ".txt", ".md"]
 - **Touch dotfiles.** `.env`, `.gitignore`, `.DS_Store` are left exactly where they are.
 - **Overwrite.** Name collisions become `name (2).ext`, checked against both the disk and the rest of the plan.
 - **Move anything without `--apply`.** Dry run is the default, not a flag you remember.
+- **Keep more than one undo step.** One journal, the last apply. A stack of undos is a lie about how much state it kept.
 
 ## Tests
 
@@ -68,5 +85,5 @@ documents = [".pdf", ".txt", ".md"]
 python3 -m unittest discover -s . -p 'test_*.py' -v
 ```
 
-18 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
+31 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
 because those are the three ways this thing would quietly eat someone's files.
