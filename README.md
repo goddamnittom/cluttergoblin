@@ -4,12 +4,33 @@ Untangles a messy folder by rule, and shows you the mess before it touches anyth
 
 Single file, standard library only, Python 3.11+.
 
+## Install
+
+One line, downloads the tool, checks for Python 3.11+ (installing it with your package
+manager if it's missing), puts `cluttergoblin` on your PATH, and then runs it once on a
+scratch folder so you know it works:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/goddamnittom/cluttergoblin/main/install.sh | sh
+```
+
+No pip, no venv, no packages to resolve: the whole dependency list is Python 3.11+
+because `tomllib` is stdlib. Files land in `~/.local/share/cluttergoblin`, the command in
+`~/.local/bin`. Override with `CLUTTERGOBLIN_HOME` / `CLUTTERGOBLIN_BIN`, pin a ref with
+`CLUTTERGOBLIN_VERSION`. Undo it with `sh install.sh --uninstall`.
+
 ## Run it
 
 ```sh
-python3 goblin.py ~/Downloads            # dry run: prints the plan, moves nothing
-python3 goblin.py ~/Downloads --apply    # does it
-python3 goblin.py --root ~/Downloads     # --root works too, no folder means the one you're in
+cluttergoblin ~/Downloads                # dry run: prints the plan, moves nothing
+cluttergoblin ~/Downloads --apply        # does it
+cluttergoblin --root ~/Downloads         # --root works too, no folder means the one you're in
+```
+
+Straight from the repo, no install:
+
+```sh
+python3 goblin.py ~/Downloads --apply
 ```
 
 Output is one line per file:
@@ -44,5 +65,5 @@ documents = [".pdf", ".txt", ".md"]
 python3 -m unittest discover -s . -p 'test_*.py' -v
 ```
 
-15 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
+18 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
 because those are the three ways this thing would quietly eat someone's files.
