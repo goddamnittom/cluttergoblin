@@ -238,6 +238,39 @@ class Rules(TmpDir):
     def test_missing_rules_file_falls_back(self):
         self.assertEqual(goblin.load_rules(self.root / "nope.toml"), self.rules)
 
+    def test_your_category_can_claim_an_extension_the_defaults_also_claim(self):
+        rules_file = self.root / "rules.toml"
+        rules_file.write_text('[rules]\nclient-docs = [".pdf"]\n')
+        rules = goblin.load_rules(rules_file)
+        self.assertEqual(goblin.classify("invoice.pdf", rules), "client-docs")
+
+    def test_your_order_wins_over_default_order(self):
+        rules_file = self.root / "rules.toml"
+        rules_file.write_text('[rules]\nexports = [".jpg"]\nraws = [".cr3"]\n')
+        rules = goblin.load_rules(rules_file)
+        self.assertEqual(list(rules)[:2], ["exports", "raws"])
+        self.assertEqual(goblin.classify("shot.JPG", rules), "exports")
+
+    def test_first_category_you_write_claims_a_shared_extension(self):
+        rules_file = self.root / "rules.toml"
+        rules_file.write_text('[rules]\nbriefs = [".pdf"]\ninvoices = [".pdf"]\n')
+        rules = goblin.load_rules(rules_file)
+        self.assertEqual(goblin.classify("x.pdf", rules), "briefs")
+        self.assertEqual(rules["invoices"], [".pdf"])
+
+    def test_the_rules_file_you_are_reading_does_not_get_filed(self):
+        rules_file = self.root / "rules.toml"
+        rules_file.write_text('[rules]\nmodels = [".stl"]\n')
+        moves = goblin.plan(self.root, goblin.load_rules(rules_file), frozenset({rules_file}))
+        self.assertEqual([str(m.src.name) for m in moves], [])
+
+    def test_categories_you_leave_out_keep_their_defaults(self):
+        rules_file = self.root / "rules.toml"
+        rules_file.write_text('[rules]\nmodels = [".stl"]\n')
+        rules = goblin.load_rules(rules_file)
+        self.assertEqual(goblin.classify("a.mp3", rules), "audio")
+        self.assertEqual(goblin.classify("a.pdf", rules), "documents")
+
 
 if __name__ == "__main__":
     unittest.main()

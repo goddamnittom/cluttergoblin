@@ -61,18 +61,23 @@ class Move:
 def load_rules(path: Path | None) -> dict[str, list[str]]:
     """Read rules from TOML, falling back to defaults.
 
-    Anything the file defines replaces that category wholesale; categories it
-    never mentions keep their defaults. No file, no problem.
+    Categories you write come first, in the order you wrote them, because the
+    first category that claims an extension wins it. Anything you define
+    replaces that category wholesale; categories you never mention keep their
+    defaults, appended after yours. No file, no problem.
     """
-    rules = {k: list(v) for k, v in DEFAULT_RULES.items()}
+    defaults = {k: list(v) for k, v in DEFAULT_RULES.items()}
     if path is None or not path.exists():
-        return rules
+        return defaults
     if tomllib is None:
         raise SystemExit("cluttergoblin: reading rules.toml needs python 3.11+")
     with path.open("rb") as fh:
         data = tomllib.load(fh)
+    rules: dict[str, list[str]] = {}
     for category, exts in data.get("rules", {}).items():
         rules[category] = [e.lower() if e.startswith(".") else f".{e.lower()}" for e in exts]
+    for category, exts in defaults.items():
+        rules.setdefault(category, exts)
     return rules
 
 
@@ -101,13 +106,23 @@ def _free_name(folder: Path, name: str, taken: set[Path]) -> Path:
         n += 1
 
 
-def plan(root: Path, rules: dict[str, list[str]]) -> list[Move]:
-    """Decide where everything goes. Touches nothing."""
+def plan(
+    root: Path,
+    rules: dict[str, list[str]],
+    keep: frozenset[Path] = frozenset(),
+) -> list[Move]:
+    """Decide where everything goes. Touches nothing.
+
+    `keep` is for files that must not move whatever the rules say, like the
+    rules file being read.
+    """
     taken: set[Path] = set()
     moves: list[Move] = []
     for entry in sorted(root.iterdir()):
         if entry.is_dir() or entry.name.startswith("."):
             continue  # folders and dotfiles stay put on purpose
+        if entry.resolve() in keep:
+            continue  # never file the rulebook you are reading
         folder = root / classify(entry.name, rules)
         dst = _free_name(folder, entry.name, taken)
         taken.add(dst)
@@ -256,7 +271,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cluttergoblin: no such folder: {root}", file=sys.stderr)
         return 2
 
-    moves = plan(root, load_rules(args.rules))
+    keep = frozenset({args.rules.resolve()}) if args.rules is not None else frozenset()
+    moves = plan(root, load_rules(args.rules), keep)
     if not moves:
         print("nothing to do. either it's clean or I'm blind.")
         return 0

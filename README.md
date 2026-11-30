@@ -71,6 +71,12 @@ models = ["stl", ".obj"]
 documents = [".pdf", ".txt", ".md"]
 ```
 
+Categories you write come first, in the order you wrote them, because the **first
+category that claims an extension wins it**. So `client-docs = [".pdf"]` takes PDFs
+away from `documents`. Anything you define replaces that category outright;
+categories you never mention keep their defaults, appended after yours. The rules
+file itself never gets filed.
+
 ## What it deliberately will not do
 
 - **Touch folders.** They stay put. Sorting folders is a decision, not a rule.
@@ -85,5 +91,5 @@ documents = [".pdf", ".txt", ".md"]
 python3 -m unittest discover -s . -p 'test_*.py' -v
 ```
 
-31 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
+36 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
 because those are the three ways this thing would quietly eat someone's files.
