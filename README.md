@@ -44,6 +44,9 @@ invoice.pdf    ->  documents/invoice.pdf
 
 Without a rules file everything is sorted by extension into `images`, `documents`,
 `sheets`, `audio`, `video`, `archives`, `installers`, `code`, and `misc`.
+The defaults cover Mac and Linux formats too (`.pages`, `.numbers`, `.key`,
+`.dmg`, `.pkg`, `.deb`, `.rpm`, `.appimage`), and anything with no extension
+or an extension nothing claims lands in `misc`.
 Override any of it with `--rules rules.toml`:
 
 ```toml

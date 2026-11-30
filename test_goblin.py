@@ -34,6 +34,32 @@ class Classify(TmpDir):
     def test_no_extension_is_misc(self):
         self.assertEqual(goblin.classify("Makefile", self.rules), goblin.MISC)
 
+    def test_apple_formats_are_not_misc(self):
+        self.assertEqual(goblin.classify("Q3 report.pages", self.rules), "documents")
+        self.assertEqual(goblin.classify("budget.numbers", self.rules), "sheets")
+        self.assertEqual(goblin.classify("deck.key", self.rules), "documents")
+
+    def test_common_downloads_are_not_misc(self):
+        for name, want in [
+            ("macos.APPIMAGE", "installers"),
+            ("next.rpm", "installers"),
+            ("notes.ipynb", "code"),
+            ("page.html", "code"),
+            ("clip.m4v", "video"),
+            ("subs.srt", "video"),
+            ("backup.tgz", "archives"),
+            ("scan.tiff", "images"),
+        ]:
+            with self.subTest(name=name):
+                self.assertEqual(goblin.classify(name, self.rules), want)
+
+    def test_no_category_claims_the_same_extension_twice(self):
+        seen: dict[str, str] = {}
+        for category, exts in self.rules.items():
+            for ext in exts:
+                self.assertNotIn(ext, seen, f"{ext} is in {seen.get(ext)} and {category}")
+                seen[ext] = category
+
 
 class Plan(TmpDir):
     def test_plan_routes_by_extension(self):

@@ -22,14 +22,24 @@ except ModuleNotFoundError:  # pragma: no cover - python < 3.11
 
 
 DEFAULT_RULES: dict[str, list[str]] = {
-    "images": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".svg"],
-    "documents": [".pdf", ".doc", ".docx", ".txt", ".md", ".epub"],
-    "sheets": [".csv", ".xls", ".xlsx", ".ods"],
-    "audio": [".mp3", ".wav", ".flac", ".m4a", ".ogg"],
-    "video": [".mp4", ".mov", ".mkv", ".webm"],
-    "archives": [".zip", ".tar", ".gz", ".7z", ".rar"],
-    "installers": [".dmg", ".pkg", ".exe", ".msi", ".deb"],
-    "code": [".py", ".js", ".ts", ".go", ".rs", ".rb", ".sh", ".json", ".toml", ".yaml", ".yml"],
+    "images": [
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".heif",
+        ".svg", ".tif", ".tiff", ".bmp", ".avif",
+    ],
+    "documents": [
+        ".pdf", ".doc", ".docx", ".pages", ".rtf", ".odt", ".txt", ".md",
+        ".epub", ".ppt", ".pptx", ".key",
+    ],
+    "sheets": [".csv", ".xls", ".xlsx", ".ods", ".numbers"],
+    "audio": [".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aiff", ".opus"],
+    "video": [".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".srt"],
+    "archives": [".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar"],
+    "installers": [".dmg", ".pkg", ".mpkg", ".exe", ".msi", ".deb", ".rpm", ".appimage"],
+    "code": [
+        ".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".rb", ".sh",
+        ".json", ".toml", ".yaml", ".yml", ".html", ".css", ".c", ".h",
+        ".cpp", ".java", ".php", ".sql", ".xml", ".ipynb",
+    ],
 }
 
 MISC = "misc"
