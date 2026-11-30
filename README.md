@@ -7,8 +7,9 @@ Single file, standard library only, Python 3.11+.
 ## Run it
 
 ```sh
-python3 goblin.py --root ~/Downloads            # dry run: prints the plan, moves nothing
-python3 goblin.py --root ~/Downloads --apply    # does it
+python3 goblin.py ~/Downloads            # dry run: prints the plan, moves nothing
+python3 goblin.py ~/Downloads --apply    # does it
+python3 goblin.py --root ~/Downloads     # --root works too, no folder means the one you're in
 ```
 
 Output is one line per file:

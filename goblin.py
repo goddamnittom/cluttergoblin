@@ -109,12 +109,17 @@ def apply(moves: list[Move]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cluttergoblin", description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path.cwd(), help="folder to untangle")
+    parser.add_argument("folder", nargs="?", type=Path, default=None,
+                        help="folder to untangle (defaults to the current one)")
+    parser.add_argument("--root", type=Path, default=None, help="same thing, if you prefer flags")
     parser.add_argument("--rules", type=Path, default=None, help="rules.toml (optional)")
     parser.add_argument("--apply", action="store_true", help="actually move the files")
     args = parser.parse_args(argv)
 
-    root = args.root.expanduser().resolve()
+    if args.folder is not None and args.root is not None:
+        parser.error("give me one folder, not two. positional or --root, pick.")
+
+    root = (args.folder if args.folder is not None else args.root or Path.cwd()).expanduser().resolve()
     if not root.is_dir():
         print(f"cluttergoblin: no such folder: {root}", file=sys.stderr)
         return 2

@@ -99,6 +99,21 @@ class Apply(TmpDir):
         goblin.main(["--root", str(self.root), "--apply"])
         self.assertTrue((self.root / "images" / "a.png").exists())
 
+    def test_positional_folder_works(self):
+        self.touch("a.png")
+        self.assertEqual(goblin.main([str(self.root)]), 0)
+        self.assertTrue((self.root / "a.png").exists())
+        goblin.main([str(self.root), "--apply"])
+        self.assertTrue((self.root / "images" / "a.png").exists())
+
+    def test_two_folders_is_an_error(self):
+        with self.assertRaises(SystemExit) as caught:
+            goblin.main([str(self.root), "--root", str(self.root)])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_missing_folder_exits_2(self):
+        self.assertEqual(goblin.main([str(self.root / "nope")]), 2)
+
 
 class Rules(TmpDir):
     def test_rules_file_adds_category(self):
