@@ -56,6 +56,25 @@ one comes back as `a (2).png`. If a file has wandered off since, it says so and
 leaves the hole alone. Only the **last** apply of a folder is undoable, on
 purpose; point it elsewhere with `--journal path/to/journal.json`.
 
+## Read your folder back first
+
+```sh
+cluttergoblin ~/Downloads --suggest > rules.toml
+```
+
+`--suggest` counts what is actually in the folder and prints a starter `rules.toml`
+written from your own files: your extensions, how many of each, and one `other`
+bucket for the ones no default covers. It also names the things that will not move
+(folders, dotfiles, extensionless files), the half-finished downloads it walked past,
+and the copy-shaped names like `invoice (1).pdf`. It never moves anything.
+
+The file describes today's folder; an extension that shows up tomorrow lands in
+`misc` until you add it to a bucket. Rename the buckets, then run the now-familiar:
+
+```sh
+cluttergoblin ~/Downloads --rules rules.toml
+```
+
 ## Rules
 
 Without a rules file everything is sorted by extension into `images`, `documents`,
@@ -84,6 +103,10 @@ file itself never gets filed.
 - **Overwrite.** Name collisions become `name (2).ext`, checked against both the disk and the rest of the plan.
 - **Move anything without `--apply`.** Dry run is the default, not a flag you remember.
 - **Keep more than one undo step.** One journal, the last apply. A stack of undos is a lie about how much state it kept.
+- **Touch a download that is still arriving.** `.crdownload`, `.part`, `.download`,
+  `.opdownload`, `.aria2` files are left alone by default and counted in one line of
+  output, because moving one breaks the browser still writing to it. `--partials`
+  overrides that.
 
 ## Tests
 
@@ -91,5 +114,6 @@ file itself never gets filed.
 python3 -m unittest discover -s . -p 'test_*.py' -v
 ```
 
-36 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
-because those are the three ways this thing would quietly eat someone's files.
+46 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
+because those are the three ways this thing would quietly eat someone's files. The
+`--suggest` output is tested too, including that it prints and moves nothing.

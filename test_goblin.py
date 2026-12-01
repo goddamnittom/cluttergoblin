@@ -121,6 +121,19 @@ class Apply(TmpDir):
         self.assertEqual(goblin.main(["--root", str(self.root)]), 0)
         self.assertTrue((self.root / "a.png").exists())
 
+    def test_dry_run_flag_is_accepted(self):
+        # the docstring promised --dry-run for two days before the flag existed
+        self.touch("a.png")
+        self.assertEqual(goblin.main(["--root", str(self.root), "--dry-run"]), 0)
+        self.assertTrue((self.root / "a.png").exists())
+
+    def test_dry_run_and_apply_conflict(self):
+        self.touch("a.png")
+        with self.assertRaises(SystemExit) as caught:
+            goblin.main(["--root", str(self.root), "--dry-run", "--apply"])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertTrue((self.root / "a.png").exists())
+
     def test_apply_through_cli(self):
         self.touch("a.png")
         goblin.main(["--root", str(self.root), "--apply"])
@@ -270,6 +283,61 @@ class Rules(TmpDir):
         rules = goblin.load_rules(rules_file)
         self.assertEqual(goblin.classify("a.mp3", rules), "audio")
         self.assertEqual(goblin.classify("a.pdf", rules), "documents")
+
+
+class Suggest(TmpDir):
+    def test_names_the_extensions_it_actually_found(self):
+        for name in ["a.png", "b.PNG", "c.pdf", "d.xlsx", "e.cr3"]:
+            self.touch(name)
+        out = goblin.suggest(self.root)
+        self.assertIn('images = [".png"]  # 2 file(s)', out)
+        self.assertIn('documents = [".pdf"]  # 1 file(s)', out)
+        self.assertIn('other = [".cr3"]', out)
+        self.assertIn("5 file(s)", out)
+
+    def test_half_finished_downloads_are_reported_but_never_ruled(self):
+        self.touch("film.mp4.crdownload")
+        self.touch("film.mp4")
+        out = goblin.suggest(self.root)
+        self.assertIn("film.mp4.crdownload", out)
+        self.assertNotIn(".crdownload", out.split("[rules]")[1].split("#")[0])
+        self.assertIn('video = [".mp4"]  # 1 file(s)', out)
+
+    def test_reports_folders_dotfiles_and_extensionless_files(self):
+        (self.root / "untitled folder").mkdir()
+        self.touch(".DS_Store")
+        self.touch("Makefile")
+        out = goblin.suggest(self.root)
+        self.assertIn("1 folder(s) stay where they are", out)
+        self.assertIn("1 dotfile(s) stay too", out)
+        self.assertIn("1 file(s) have no extension", out)
+
+    def test_moves_nothing(self):
+        for name in ["a.png", "b.pdf"]:
+            self.touch(name)
+        before = sorted(p.name for p in self.root.iterdir())
+        goblin.suggest(self.root)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), before)
+
+    def test_empty_folder_says_so_without_crashing(self):
+        self.assertIn("nothing here has an extension", goblin.suggest(self.root))
+
+
+class HalfDownloads(TmpDir):
+    def test_plan_walks_past_a_download_still_arriving(self):
+        self.touch("film.mp4")
+        self.touch("film.mp4.crdownload")
+        moves = goblin.plan(self.root, self.rules)
+        self.assertEqual([m.src.name for m in moves], ["film.mp4"])
+
+    def test_partials_flag_includes_them(self):
+        self.touch("film.mp4.crdownload")
+        moves = goblin.plan(self.root, self.rules, partials=True)
+        self.assertEqual([m.src.name for m in moves], ["film.mp4.crdownload"])
+
+    def test_a_dotfile_still_stays_even_with_partials(self):
+        self.touch(".hidden.crdownload")
+        self.assertEqual(goblin.plan(self.root, self.rules, partials=True), [])
 
 
 if __name__ == "__main__":

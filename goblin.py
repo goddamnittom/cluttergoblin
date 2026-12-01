@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cluttergoblin: untangles a messy folder by rule, and shows you the mess first.
 
-    goblin.py --root ~/Downloads --dry-run
+    goblin.py --root ~/Downloads
     goblin.py --root ~/Downloads --apply
 
 Rules come from a small TOML file. Without one, the built-in defaults apply.
@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -47,6 +48,13 @@ DEFAULT_RULES: dict[str, list[str]] = {
 }
 
 MISC = "misc"
+
+# A file with one of these on the end is usually still arriving. Moving it
+# breaks the download that owns it, so by default the sorter walks past it.
+PARTIAL_SUFFIXES = {
+    ".crdownload", ".download", ".part", ".partial", ".opdownload",
+    ".aria2", ".!ut", ".tmp",
+}
 
 
 @dataclass(frozen=True)
@@ -110,6 +118,7 @@ def plan(
     root: Path,
     rules: dict[str, list[str]],
     keep: frozenset[Path] = frozenset(),
+    partials: bool = False,
 ) -> list[Move]:
     """Decide where everything goes. Touches nothing.
 
@@ -123,6 +132,8 @@ def plan(
             continue  # folders and dotfiles stay put on purpose
         if entry.resolve() in keep:
             continue  # never file the rulebook you are reading
+        if not partials and entry.suffix.lower() in PARTIAL_SUFFIXES:
+            continue  # a half-downloaded file is still being written to
         folder = root / classify(entry.name, rules)
         dst = _free_name(folder, entry.name, taken)
         taken.add(dst)
@@ -244,22 +255,123 @@ def undo(journal: Path) -> int:
     return 0
 
 
+# --- suggest: read the folder back to you -------------------------------
+#
+# The first useful thing a stranger can run. It moves nothing, it explains
+# nothing it has not seen, and it ends with a rules.toml that names their own
+# extensions back at them. Editing that file is how a person makes the tool
+# theirs, which is the whole point of rules.
+
+
+def suggest(root: Path) -> str:
+    """Describe the folder from the inside, then hand back a starter rules.toml."""
+    files, folders, dotfiles = [], 0, 0
+    no_ext, partials, dupes = [], [], []
+    counts: dict[str, int] = {}
+
+    for entry in sorted(root.iterdir()):
+        if entry.is_dir():
+            if not entry.name.startswith("."):
+                folders += 1
+            continue
+        if entry.name.startswith("."):
+            dotfiles += 1
+            continue
+        files.append(entry)
+        suffix = entry.suffix.lower()
+        if not suffix:
+            no_ext.append(entry.name)
+            continue
+        if suffix in PARTIAL_SUFFIXES:
+            partials.append(entry.name)
+            continue
+        counts[suffix] = counts.get(suffix, 0) + 1
+        if re.search(r" \(\d+\)$", entry.stem) or re.search(r"\bcopy\b", entry.name, re.I):
+            dupes.append(entry.name)
+
+    lines = [
+        f"# rules.toml for {root}",
+        f"# written from what is in it right now: {len(files)} file(s), "
+        f"{sum(counts.values())} of them with an extension, {len(counts)} kind(s).",
+        "# first category to claim an extension wins it, so order matters here.",
+        "# nothing in this file moves on its own; it only renames the buckets.",
+        "# it lists what is here today. an extension that shows up tomorrow lands in misc.",
+    ]
+    facts = []
+    if folders:
+        facts.append(f"{folders} folder(s) stay where they are")
+    if dotfiles:
+        facts.append(f"{dotfiles} dotfile(s) stay too")
+    if no_ext:
+        facts.append(f"{len(no_ext)} file(s) have no extension and land in misc")
+    if partials:
+        facts.append(f"{len(partials)} look like half-finished downloads and stay put: "
+                     + ", ".join(partials[:3]) + (" ..." if len(partials) > 3 else ""))
+    if dupes:
+        facts.append(f"{len(dupes)} have a copy-shaped name: "
+                     + ", ".join(dupes[:3]) + (" ..." if len(dupes) > 3 else ""))
+    for fact in facts:
+        lines.append("# " + fact)
+    lines.append("")
+
+    if not counts:
+        lines.append("# nothing here has an extension I could sort by. not a failure, just an empty page.")
+        return "\n".join(lines) + "\n"
+
+    known: dict[str, list[str]] = {}
+    unknown: list[str] = []
+    for ext in sorted(counts, key=lambda e: (-counts[e], e)):
+        for category, exts in DEFAULT_RULES.items():
+            if ext in exts:
+                known.setdefault(category, []).append(ext)
+                break
+        else:
+            unknown.append(ext)
+
+    lines.append("[rules]")
+    for category in DEFAULT_RULES:
+        exts = known.get(category)
+        if not exts:
+            continue
+        total = sum(counts[e] for e in exts)
+        listing = ", ".join(json.dumps(e) for e in exts)
+        lines.append(f"{category} = [{listing}]  # {total} file(s)")
+    if unknown:
+        total = sum(counts[e] for e in unknown)
+        listing = ", ".join(json.dumps(e) for e in unknown)
+        lines.append(f'other = [{listing}]  # {total} file(s); rename this bucket or do not use it')
+    lines.append("")
+    lines.append("# save me as rules.toml next to you, edit the bucket names, then:")
+    lines.append(f"#   cluttergoblin {root} --rules rules.toml      (dry run: nothing moves)")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cluttergoblin", description=__doc__)
     parser.add_argument("folder", nargs="?", type=Path, default=None,
                         help="folder to untangle (defaults to the current one)")
     parser.add_argument("--root", type=Path, default=None, help="same thing, if you prefer flags")
     parser.add_argument("--rules", type=Path, default=None, help="rules.toml (optional)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print the plan and move nothing (this is the default)")
     parser.add_argument("--apply", action="store_true", help="actually move the files")
     parser.add_argument("--undo", action="store_true", help="put back the last --apply")
     parser.add_argument("--journal", type=Path, default=None,
                         help="journal to undo from (defaults to the last apply of this folder)")
+    parser.add_argument("--partials", action="store_true",
+                        help="also move half-finished downloads (they are left alone by default)")
+    parser.add_argument("--suggest", action="store_true",
+                        help="read the folder and print a starter rules.toml; moves nothing")
     args = parser.parse_args(argv)
 
     if args.folder is not None and args.root is not None:
         parser.error("give me one folder, not two. positional or --root, pick.")
     if args.apply and args.undo:
         parser.error("--apply and --undo do opposite things. pick one.")
+    if args.apply and args.dry_run:
+        parser.error("--apply and --dry-run do opposite things. pick one.")
+    if args.suggest and (args.apply or args.undo or args.dry_run):
+        parser.error("--suggest only reads and prints. it cannot be combined with a move.")
 
     root = (args.folder if args.folder is not None else args.root or Path.cwd()).expanduser().resolve()
     if args.undo:
@@ -271,8 +383,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cluttergoblin: no such folder: {root}", file=sys.stderr)
         return 2
 
+    if args.suggest:
+        print(suggest(root), end="")
+        return 0
+
     keep = frozenset({args.rules.resolve()}) if args.rules is not None else frozenset()
-    moves = plan(root, load_rules(args.rules), keep)
+    moves = plan(root, load_rules(args.rules), keep, partials=args.partials)
+    left = 0 if args.partials else sum(
+        1 for e in root.iterdir()
+        if not e.is_dir() and not e.name.startswith(".") and e.suffix.lower() in PARTIAL_SUFFIXES
+    )
+    if left:
+        print(f"cluttergoblin: {left} half-finished download(s) left alone. "
+              f"--partials if you want them moved too.", file=sys.stderr)
     if not moves:
         print("nothing to do. either it's clean or I'm blind.")
         return 0
