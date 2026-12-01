@@ -305,7 +305,7 @@ def suggest(root: Path) -> str:
     if no_ext:
         facts.append(f"{len(no_ext)} file(s) have no extension and land in misc")
     if partials:
-        facts.append(f"{len(partials)} look like half-finished downloads and stay put: "
+        facts.append(f"{len(partials)} half-finished download(s) stay put: "
                      + ", ".join(partials[:3]) + (" ..." if len(partials) > 3 else ""))
     if dupes:
         facts.append(f"{len(dupes)} have a copy-shaped name: "
