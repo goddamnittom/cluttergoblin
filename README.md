@@ -43,8 +43,8 @@ invoice.pdf    ->  documents/invoice.pdf
 ## Undo
 
 `--apply` writes one small journal outside the folder it sorted (in
-`~/.local/state/cluttergoblin/`, or `$XDG_STATE_HOME` if you set one), and
-`--undo` reads it and puts every file back:
+`~/.local/state/cluttergoblin/`, or `$XDG_STATE_HOME` if you set one) **before
+the first file moves**, and `--undo` reads it and puts every file back:
 
 ```sh
 cluttergoblin ~/Downloads --undo
@@ -53,7 +53,10 @@ cluttergoblin ~/Downloads --undo
 It restores the names, removes only the empty folders it invented, and never
 overwrites: if you made a new `a.png` while the old one was filed away, the old
 one comes back as `a (2).png`. If a file has wandered off since, it says so and
-leaves the hole alone. Only the **last** apply of a folder is undoable, on
+leaves the hole alone, and a file the journal names but that never left the
+folder is left exactly where it is. Since the record lands before the first
+rename, a crash halfway through a sort is still one `--undo` from undone. Only
+the **last** apply of a folder is undoable, on
 purpose; point it elsewhere with `--journal path/to/journal.json`.
 
 ## Read your folder back first

@@ -155,6 +155,18 @@ def _mkdirs(folder: Path) -> list[Path]:
     return created
 
 
+def folders_to_create(moves: list[Move]) -> list[Path]:
+    """The folders apply() is about to invent, worked out before it touches anything."""
+    created: list[Path] = []
+    for move in moves:
+        walk = move.dst.parent
+        while not walk.exists():
+            if walk not in created:
+                created.append(walk)
+            walk = walk.parent
+    return created
+
+
 def apply(moves: list[Move]) -> list[Path]:
     """Move every file. Returns the folders that had to be created for it."""
     created: list[Path] = []
@@ -169,9 +181,14 @@ def apply(moves: list[Move]) -> list[Path]:
 # --- the undo journal -------------------------------------------------------
 #
 # Moving someone's files is a promise you have to be able to take back. Every
-# --apply writes one small journal outside the sorted folder, and --undo reads
-# it and puts the files where they were. Only the last apply is undoable, on
-# purpose: a stack of undos is a lie about how much state we kept.
+# --apply writes one small journal outside the sorted folder *before* the first
+# file moves, and --undo reads it and puts the files where they were. Only the
+# last apply is undoable, on purpose: a stack of undos is a lie about how much
+# state we kept.
+#
+# Written first, because a crash between two renames used to leave the folder
+# half sorted and no journal to undo it with. Undo reads reality, not the log:
+# a file the plan named but that is still sitting in the source never moved.
 
 JOURNAL_VERSION = 1
 
@@ -193,7 +210,7 @@ def write_journal(root: Path, moves: list[Move], created: list[Path]) -> Path:
         "tool": "cluttergoblin",
         "version": JOURNAL_VERSION,
         "root": str(root),
-        "applied_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "moves": [
             {"src": str(m.src.relative_to(root)), "dst": str(m.dst.relative_to(root))}
             for m in moves
@@ -222,13 +239,16 @@ def undo(journal: Path) -> int:
         return 2
 
     taken: set[Path] = set()
-    put_back = missing = 0
+    put_back = never_moved = gone = 0
     for entry in reversed(data["moves"]):
         src = root / entry["src"]
         dst = root / entry["dst"]
         if not dst.exists():
-            print(f"gone already: {entry['dst']}")
-            missing += 1
+            if src.exists():
+                never_moved += 1  # the apply stopped before this one got there
+            else:
+                print(f"gone already: {entry['dst']}")
+                gone += 1
             continue
         if src.exists():
             # something took the old name back while the file was away
@@ -249,8 +269,10 @@ def undo(journal: Path) -> int:
             pass
 
     print(f"\nput back {put_back} file(s), removed {removed} empty folder(s).")
-    if missing:
-        print(f"{missing} file(s) were no longer where I left them, so I left the hole alone.")
+    if never_moved:
+        print(f"{never_moved} file(s) never left the folder, so there was nothing to put back.")
+    if gone:
+        print(f"{gone} file(s) were no longer where I left them, so I left the hole alone.")
     print(f"journal kept at {journal}")
     return 0
 
@@ -404,8 +426,16 @@ def main(argv: list[str] | None = None) -> int:
         print(move)
 
     if args.apply:
-        created = apply(moves)
-        journal = write_journal(root, moves, created)
+        # the record goes down before the first rename, so a crash mid-apply is
+        # still one --undo away from the folder you started with
+        write_journal(root, moves, folders_to_create(moves))
+        try:
+            apply(moves)
+        except OSError as exc:
+            print(f"\ncluttergoblin: stopped partway: {exc}", file=sys.stderr)
+            print(f"every move was recorded first, so: cluttergoblin {root} --undo",
+                  file=sys.stderr)
+            return 1
         print(f"\nmoved {len(moves)} file(s).")
         print(f"if it was a mistake: cluttergoblin {root} --undo")
     else:

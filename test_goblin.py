@@ -1,10 +1,12 @@
 """Tests for cluttergoblin. Run: python3 -m unittest discover -s cluttergoblin -v"""
 
+import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
 import goblin  # noqa: E402
@@ -221,6 +223,62 @@ class Undo(TmpDir):
         (self.root / "images" / "a.png").unlink()
         self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
         self.assertFalse((self.root / "a.png").exists())
+
+    def test_applied_journal_records_where_everything_came_from(self):
+        self.touch("a.png")
+        goblin.main([str(self.root), "--apply"])
+        data = json.loads(goblin.journal_path(self.root).read_text())
+        self.assertEqual(data["moves"], [{"src": "a.png", "dst": "images/a.png"}])
+        self.assertEqual(data["created_dirs"], ["images"])
+
+    def test_journal_is_on_disk_before_the_first_file_moves(self):
+        self.touch("a.png")
+        seen = {}
+        real_apply = goblin.apply
+
+        def watching(moves):
+            seen["journal"] = goblin.journal_path(self.root).exists()
+            seen["file_still_there"] = (self.root / "a.png").exists()
+            return real_apply(moves)
+
+        with mock.patch.object(goblin, "apply", watching):
+            self.assertEqual(goblin.main([str(self.root), "--apply"]), 0)
+        self.assertTrue(seen["journal"], "the record has to exist before the renames")
+        self.assertTrue(seen["file_still_there"])
+
+    def test_a_crash_partway_is_still_one_undo_away(self):
+        for name in ("a.png", "b.png", "c.pdf"):
+            self.touch(name, name)
+
+        def half_then_die(moves):
+            for move in moves[:2]:
+                goblin._mkdirs(move.dst.parent)
+                move.src.replace(move.dst)
+            raise OSError("disk went away")
+
+        with mock.patch.object(goblin, "apply", side_effect=half_then_die):
+            self.assertEqual(goblin.main([str(self.root), "--apply"]), 1)
+        self.assertTrue((self.root / "images" / "a.png").exists())
+
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
+        self.assertEqual((self.root / "a.png").read_text(), "a.png")
+        self.assertEqual((self.root / "b.png").read_text(), "b.png")
+        self.assertEqual((self.root / "c.pdf").read_text(), "c.pdf")
+        self.assertFalse((self.root / "images").exists())
+
+    def test_a_plan_that_never_ran_is_not_a_lie(self):
+        self.touch("a.png")
+        moves = goblin.plan(self.root, self.rules)
+        goblin.write_journal(self.root, moves, goblin.folders_to_create(moves))
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
+        self.assertTrue((self.root / "a.png").exists())
+        self.assertFalse((self.root / "images").exists())
+
+    def test_folders_to_create_only_names_folders_that_are_missing(self):
+        self.touch("a.png")
+        (self.root / "images").mkdir()
+        moves = goblin.plan(self.root, self.rules)
+        self.assertEqual(goblin.folders_to_create(moves), [])
 
     def test_undo_without_a_journal_says_so(self):
         self.assertEqual(goblin.main([str(self.root), "--undo"]), 2)
