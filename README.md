@@ -54,10 +54,13 @@ It restores the names, removes only the empty folders it invented, and never
 overwrites: if you made a new `a.png` while the old one was filed away, the old
 one comes back as `a (2).png`. If a file has wandered off since, it says so and
 leaves the hole alone, and a file the journal names but that never left the
-folder is left exactly where it is. Since the record lands before the first
-rename, a crash halfway through a sort is still one `--undo` from undone. Only
-the **last** apply of a folder is undoable, on
-purpose; point it elsewhere with `--journal path/to/journal.json`.
+folder is left exactly where it is. The journal also records each file's size
+and nanosecond timestamp at the moment it was written, so a file that was
+replaced or edited in the meantime is recognised as no longer mine and left
+where it is, with a line telling you why. Since the record lands before the
+first rename, a crash halfway through a sort is still one `--undo` from undone.
+Only the **last** apply of a folder is undoable, on purpose; point it elsewhere
+with `--journal path/to/journal.json`.
 
 ## Read your folder back first
 

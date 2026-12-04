@@ -228,8 +228,54 @@ class Undo(TmpDir):
         self.touch("a.png")
         goblin.main([str(self.root), "--apply"])
         data = json.loads(goblin.journal_path(self.root).read_text())
-        self.assertEqual(data["moves"], [{"src": "a.png", "dst": "images/a.png"}])
+        self.assertEqual(data["moves"][0]["src"], "a.png")
+        self.assertEqual(data["moves"][0]["dst"], "images/a.png")
         self.assertEqual(data["created_dirs"], ["images"])
+
+    def test_journal_records_who_each_file_was(self):
+        self.touch("a.png")
+        goblin.main([str(self.root), "--apply"])
+        entry = json.loads(goblin.journal_path(self.root).read_text())["moves"][0]
+        st = (self.root / "images" / "a.png").stat()
+        self.assertEqual((entry["dev"], entry["ino"]), (st.st_dev, st.st_ino))
+        self.assertEqual((entry["size"], entry["mtime_ns"]), (st.st_size, st.st_mtime_ns))
+
+    def test_undo_leaves_alone_a_file_somebody_else_put_there(self):
+        self.touch("a.png", "mine")
+        goblin.main([str(self.root), "--apply"])
+        parked = self.root / "images" / "a.png"
+        parked.unlink()
+        parked.write_text("theirs")
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
+        self.assertEqual(parked.read_text(), "theirs")
+        self.assertFalse((self.root / "a.png").exists(), "their file must not come back as mine")
+
+    def test_undo_leaves_alone_a_file_edited_after_the_sort(self):
+        self.touch("a.png", "mine")
+        goblin.main([str(self.root), "--apply"])
+        parked = self.root / "images" / "a.png"
+        parked.write_text("mine, but longer now")
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
+        self.assertEqual(parked.read_text(), "mine, but longer now")
+        self.assertFalse((self.root / "a.png").exists())
+
+    def test_undo_still_reads_a_journal_from_the_older_version(self):
+        self.touch("a.png", "data")
+        old = {
+            "tool": "cluttergoblin",
+            "version": 1,
+            "root": str(self.root),
+            "started_at": "2026-11-30T23:00:00+00:00",
+            "moves": [{"src": "a.png", "dst": "images/a.png"}],
+            "created_dirs": ["images"],
+        }
+        (self.root / "images").mkdir()
+        (self.root / "a.png").replace(self.root / "images" / "a.png")
+        journal = goblin.journal_path(self.root)
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        journal.write_text(json.dumps(old))
+        self.assertEqual(goblin.main([str(self.root), "--undo"]), 0)
+        self.assertEqual((self.root / "a.png").read_text(), "data")
 
     def test_journal_is_on_disk_before_the_first_file_moves(self):
         self.touch("a.png")

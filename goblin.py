@@ -189,8 +189,48 @@ def apply(moves: list[Move]) -> list[Path]:
 # Written first, because a crash between two renames used to leave the folder
 # half sorted and no journal to undo it with. Undo reads reality, not the log:
 # a file the plan named but that is still sitting in the source never moved.
+#
+# Version 2 also records who each file *was* (device, inode, size, mtime) at the
+# moment the journal was written. Size plus nanosecond timestamp is the proof: a
+# rename changes neither, so before putting a file back undo can ask "is this
+# still the file I moved?" and leave the hole alone when it is not. The inode is
+# kept as supporting evidence, never as the test, because a just-deleted file's
+# inode number gets handed straight to the next new file.
+# Version 1 journals carry no identity, so undo trusts the paths as it used to.
 
-JOURNAL_VERSION = 1
+JOURNAL_VERSION = 2
+READABLE_JOURNAL_VERSIONS = (1, 2)
+
+
+def _file_identity(path: Path) -> dict:
+    """The facts a rename does not change. Empty if the file vanished on us."""
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    return {"dev": st.st_dev, "ino": st.st_ino, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def _is_the_file_i_moved(dst: Path, entry: dict) -> tuple[bool, str]:
+    """Can I prove this is the file the journal moved? Returns (yes, why not).
+
+    A rename keeps a file's size and its nanosecond timestamp, so those two are
+    the fingerprint. The inode is supporting evidence only: filesystems hand
+    fresh files the inode of one just deleted, so a new file with the old number
+    is routine, and trusting the number alone would put a stranger's file back.
+    """
+    if "ino" not in entry:
+        return True, ""  # written by a version that kept only the paths
+    try:
+        st = dst.stat()
+    except OSError:
+        return False, "it is not there any more"
+    same_bytes = st.st_size == entry["size"] and st.st_mtime_ns == entry["mtime_ns"]
+    if same_bytes:
+        return True, ""
+    if (st.st_dev, st.st_ino) == (entry["dev"], entry["ino"]):
+        return False, "it was changed after I moved it"
+    return False, "it is not the file I moved"
 
 
 def state_dir() -> Path:
@@ -212,7 +252,11 @@ def write_journal(root: Path, moves: list[Move], created: list[Path]) -> Path:
         "root": str(root),
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "moves": [
-            {"src": str(m.src.relative_to(root)), "dst": str(m.dst.relative_to(root))}
+            {
+                "src": str(m.src.relative_to(root)),
+                "dst": str(m.dst.relative_to(root)),
+                **_file_identity(m.src),
+            }
             for m in moves
         ],
         "created_dirs": sorted({str(d.relative_to(root)) for d in created if d != root}),
@@ -229,7 +273,7 @@ def undo(journal: Path) -> int:
         print(f"cluttergoblin: nothing to undo. no journal at {journal}", file=sys.stderr)
         return 2
     data = json.loads(journal.read_text())
-    if data.get("tool") != "cluttergoblin" or data.get("version") != JOURNAL_VERSION:
+    if data.get("tool") != "cluttergoblin" or data.get("version") not in READABLE_JOURNAL_VERSIONS:
         print(f"cluttergoblin: {journal} is not a journal I wrote.", file=sys.stderr)
         return 2
 
@@ -239,7 +283,7 @@ def undo(journal: Path) -> int:
         return 2
 
     taken: set[Path] = set()
-    put_back = never_moved = gone = 0
+    put_back = never_moved = gone = strayed = 0
     for entry in reversed(data["moves"]):
         src = root / entry["src"]
         dst = root / entry["dst"]
@@ -249,6 +293,12 @@ def undo(journal: Path) -> int:
             else:
                 print(f"gone already: {entry['dst']}")
                 gone += 1
+            continue
+        mine, why = _is_the_file_i_moved(dst, entry)
+        if not mine:
+            # something else is sitting where my file used to be; leave it be.
+            print(f"left it alone: {entry['dst']} ({why})")
+            strayed += 1
             continue
         if src.exists():
             # something took the old name back while the file was away
@@ -273,6 +323,8 @@ def undo(journal: Path) -> int:
         print(f"{never_moved} file(s) never left the folder, so there was nothing to put back.")
     if gone:
         print(f"{gone} file(s) were no longer where I left them, so I left the hole alone.")
+    if strayed:
+        print(f"{strayed} file(s) are no longer the ones I moved, so I left them where they are.")
     print(f"journal kept at {journal}")
     return 0
 
