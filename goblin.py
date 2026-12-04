@@ -463,15 +463,22 @@ def main(argv: list[str] | None = None) -> int:
 
     keep = frozenset({args.rules.resolve()}) if args.rules is not None else frozenset()
     moves = plan(root, load_rules(args.rules), keep, partials=args.partials)
-    left = 0 if args.partials else sum(
-        1 for e in root.iterdir()
+    left = [] if args.partials else [
+        e.name for e in sorted(root.iterdir())
         if not e.is_dir() and not e.name.startswith(".") and e.suffix.lower() in PARTIAL_SUFFIXES
-    )
+    ]
     if left:
-        print(f"cluttergoblin: {left} half-finished download(s) left alone. "
-              f"--partials if you want them moved too.", file=sys.stderr)
+        # A count alone reads like nothing happened. Name a few, so a no-op is
+        # visibly a decision and not a silent failure.
+        shown = ", ".join(left[:3]) + (" ..." if len(left) > 3 else "")
+        print(f"cluttergoblin: {len(left)} half-finished download(s) left alone: {shown}",
+              file=sys.stderr)
+        print("cluttergoblin: --partials moves them too, at your own risk.", file=sys.stderr)
     if not moves:
-        print("nothing to do. either it's clean or I'm blind.")
+        if left:
+            print("nothing else to do. those downloads are still arriving.")
+        else:
+            print("nothing to do. either it's clean or I'm blind.")
         return 0
 
     for move in moves:

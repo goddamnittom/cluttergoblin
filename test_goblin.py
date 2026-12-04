@@ -1,5 +1,6 @@
 """Tests for cluttergoblin. Run: python3 -m unittest discover -s cluttergoblin -v"""
 
+import io
 import json
 import os
 import sys
@@ -428,6 +429,16 @@ class Suggest(TmpDir):
 
 
 class HalfDownloads(TmpDir):
+    def test_half_finished_downloads_are_named_when_the_plan_skips_them(self):
+        for suffix in (".crdownload", ".part"):
+            self.touch(f"big{suffix}", "x")
+        captured = io.StringIO()
+        with mock.patch("sys.stderr", captured):
+            goblin.main([str(self.root)])
+        err = captured.getvalue()
+        self.assertIn("2 half-finished download(s) left alone", err)
+        self.assertIn("big.crdownload", err)
+
     def test_plan_walks_past_a_download_still_arriving(self):
         self.touch("film.mp4")
         self.touch("film.mp4.crdownload")
