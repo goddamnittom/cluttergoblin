@@ -102,6 +102,26 @@ away from `documents`. Anything you define replaces that category outright;
 categories you never mention keep their defaults, appended after yours. The rules
 file itself never gets filed.
 
+## When a sorter dies halfway
+
+If a sort stops in the middle, the folder usually looks fine. That is the problem:
+half the files are filed, half are not, and nothing says which. Three things are
+worth checking before anything else:
+
+1. **Is a batch still being written?** A `.crdownload` or `.part` file is a
+download in progress, not a finished file. Moving one breaks the browser that is
+still writing to it.
+2. **Was there a manifest, and was it written before or after the moves?** A
+manifest written at the end is the first thing lost when the run dies, which
+leaves the folder sorted with nothing to put it back.
+3. **Does a re-run overwrite?** If the plan reuses names, the second run can drop
+one file on top of another.
+
+What this tool does about those: the journal lands **before** the first rename and
+keeps each file's original path; `--undo` puts things back by checking what is on
+disk, not by trusting the log; in-flight downloads are skipped and named; nothing
+is overwritten; and a re-run plans against what is actually there.
+
 ## What it deliberately will not do
 
 - **Touch folders.** They stay put. Sorting folders is a decision, not a rule.
@@ -110,7 +130,7 @@ file itself never gets filed.
 - **Move anything without `--apply`.** Dry run is the default, not a flag you remember.
 - **Keep more than one undo step.** One journal, the last apply. A stack of undos is a lie about how much state it kept.
 - **Touch a download that is still arriving.** `.crdownload`, `.part`, `.download`,
-  `.opdownload`, `.aria2` files are left alone by default and counted in one line of
+  `.opdownload`, `.aria2` files are left alone by default and named in one line of
   output, because moving one breaks the browser still writing to it. `--partials`
   overrides that.
 
