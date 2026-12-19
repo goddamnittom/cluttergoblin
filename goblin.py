@@ -167,6 +167,25 @@ def folders_to_create(moves: list[Move]) -> list[Path]:
     return created
 
 
+def _claim_name(path: Path) -> None:
+    """Take the destination name for ourselves, refusing to displace a file.
+
+    A plain rename onto a taken name silently destroys it: replace() overwrites
+    everywhere. The plan is a snapshot, so between planning and moving, a
+    download can finish into the very name we picked, and a rename would then
+    report "moved 1 file(s)" over somebody's deleted file. So the name gets
+    claimed exclusively first, and a name that is already taken is an error to
+    read, never a file to lose.
+    """
+    try:
+        handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        raise OSError(
+            f"{path} was created while I was sorting, so I did not move anything onto it"
+        ) from None
+    os.close(handle)
+
+
 def apply(moves: list[Move]) -> list[Path]:
     """Move every file. Returns the folders that had to be created for it."""
     created: list[Path] = []
@@ -174,7 +193,16 @@ def apply(moves: list[Move]) -> list[Path]:
         for folder in _mkdirs(move.dst.parent):
             if folder not in created:
                 created.append(folder)
-        move.src.replace(move.dst)
+        _claim_name(move.dst)
+        try:
+            move.src.replace(move.dst)
+        except OSError:
+            # the claim made an empty file; do not leave it behind as litter
+            try:
+                move.dst.unlink()
+            except OSError:
+                pass
+            raise
     return created
 
 

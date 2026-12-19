@@ -120,13 +120,14 @@ one file on top of another.
 What this tool does about those: the journal lands **before** the first rename and
 keeps each file's original path; `--undo` puts things back by checking what is on
 disk, not by trusting the log; in-flight downloads are skipped and named; nothing
-is overwritten; and a re-run plans against what is actually there.
+is overwritten, including by a file that appears at the destination between the
+plan and the move; and a re-run plans against what is actually there.
 
 ## What it deliberately will not do
 
 - **Touch folders.** They stay put. Sorting folders is a decision, not a rule.
 - **Touch dotfiles.** `.env`, `.gitignore`, `.DS_Store` are left exactly where they are.
-- **Overwrite.** Name collisions become `name (2).ext`, checked against both the disk and the rest of the plan.
+- **Overwrite.** Name collisions become `name (2).ext`, checked against both the disk and the rest of the plan. Each destination name is then claimed exclusively right before the rename, so a file that lands on it mid-run is reported, never eaten. A rename onto a taken name destroys it silently, and a run that does that has no business printing a success count.
 - **Move anything without `--apply`.** Dry run is the default, not a flag you remember.
 - **Keep more than one undo step.** One journal, the last apply. A stack of undos is a lie about how much state it kept.
 - **Touch a download that is still arriving.** `.crdownload`, `.part`, `.download`,
@@ -140,6 +141,8 @@ is overwritten; and a re-run plans against what is actually there.
 python3 -m unittest discover -s . -p 'test_*.py' -v
 ```
 
-46 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
-because those are the three ways this thing would quietly eat someone's files. The
+59 tests. Everything about collisions, dotfiles and "plan touches nothing" is covered there,
+because those are the three ways this thing would quietly eat someone's files. One of them
+puts a stranger's file at the destination after the plan, and checks it comes out the other
+side with its bytes intact. The
 `--suggest` output is tested too, including that it prints and moves nothing.

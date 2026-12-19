@@ -157,6 +157,38 @@ class Apply(TmpDir):
     def test_missing_folder_exits_2(self):
         self.assertEqual(goblin.main([str(self.root / "nope")]), 2)
 
+    def test_a_name_taken_after_the_plan_is_never_overwritten(self):
+        # the plan is a snapshot. if the destination shows up before the move
+        # (a download finishing into that exact name), rename would eat it and
+        # still print a success count.
+        self.touch("a.png", "mine")
+        moves = goblin.plan(self.root, self.rules)
+        (self.root / "images").mkdir()
+        theirs = self.root / "images" / "a.png"
+        theirs.write_text("theirs")
+        with self.assertRaises(OSError):
+            goblin.apply(moves)
+        self.assertEqual(theirs.read_text(), "theirs", "their file must survive")
+        self.assertEqual((self.root / "a.png").read_text(), "mine")
+
+    def test_the_refused_name_says_which_file(self):
+        self.touch("a.png", "mine")
+        moves = goblin.plan(self.root, self.rules)
+        (self.root / "images").mkdir()
+        (self.root / "images" / "a.png").write_text("theirs")
+        with self.assertRaises(OSError) as caught:
+            goblin.apply(moves)
+        self.assertIn("a.png", str(caught.exception))
+
+    def test_a_refused_move_does_not_leave_a_placeholder_behind(self):
+        self.touch("a.png", "mine")
+        moves = goblin.plan(self.root, self.rules)
+        (self.root / "images").mkdir()
+        (self.root / "images" / "a.png").write_text("theirs")
+        with self.assertRaises(OSError):
+            goblin.apply(moves)
+        self.assertEqual(sorted(p.name for p in (self.root / "images").iterdir()), ["a.png"])
+
 
 class Undo(TmpDir):
     """Moving files is a promise you can take back, so test the taking back."""
